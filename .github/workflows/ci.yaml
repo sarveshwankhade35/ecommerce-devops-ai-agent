@@ -95,10 +95,10 @@ jobs:
             ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:ui-${{ github.sha }}
       - name: Update GitOps image tags
         run: |
-          sed -i "s|image: DOCKERHUB_USERNAME/ecommerce-frontend:latest|image: ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-frontend:${{ github.sha }}|" kubernetes/frontend/frontend.yaml
-          sed -i "s|image: DOCKERHUB_USERNAME/ecommerce-backend:latest|image: ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-backend:${{ github.sha }}|" kubernetes/backend/backend.yaml
-          sed -i "s|image: DOCKERHUB_USERNAME/ecommerce-ai-agent:latest|image: ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:${{ github.sha }}|" kubernetes/ai-agent/ai-agent.yaml
-          sed -i "s|image: DOCKERHUB_USERNAME/ecommerce-ai-agent:ui-latest|image: ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:ui-${{ github.sha }}|" kubernetes/ai-agent/ai-agent.yaml
+          sed -i -E "s#^([[:space:]]*image: ).*/ecommerce-frontend:[^[:space:]]+#\1${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-frontend:${{ github.sha }}#" kubernetes/frontend/frontend.yaml
+          sed -i -E "s#^([[:space:]]*image: ).*/ecommerce-backend:[^[:space:]]+#\1${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-backend:${{ github.sha }}#" kubernetes/backend/backend.yaml
+          sed -i -E "/- name: backend/,/- name: frontend/ s#(image: ).*/ecommerce-ai-agent:[^[:space:]]+#\1${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:${{ github.sha }}#" kubernetes/ai-agent/ai-agent.yaml
+          sed -i -E "/- name: frontend/,$ s#(image: ).*/ecommerce-ai-agent:[^[:space:]]+#\1${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:ui-${{ github.sha }}#" kubernetes/ai-agent/ai-agent.yaml
       - name: Commit GitOps update
         run: |
           git config user.name "github-actions[bot]"

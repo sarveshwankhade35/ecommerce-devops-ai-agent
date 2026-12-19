@@ -6,9 +6,11 @@ metadata:
 spec:
   project: ecommerce
   source:
-    repoURL: https://github.com/REPLACE_GITHUB_OWNER/ecommerce-devops-ai-agent.git
+    repoURL: https://github.com/sarveshwankhade35/ecommerce-devops-ai-agent.git
     targetRevision: main
     path: kubernetes
+    directory:
+      recurse: true
   destination:
     server: https://kubernetes.default.svc
     namespace: ecommerce

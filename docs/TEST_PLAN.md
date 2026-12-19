@@ -8,9 +8,10 @@
 - `/health` reports database connectivity and `/docs` loads.
 
 ## Infrastructure
-- Terraform plan succeeds and public IP matches the EC2 instance.
-- Ansible completes Docker, kubectl, Helm, and K3s tasks.
-- Docker and K3s report active/running status.
+- Manually launched Ubuntu EC2 has the selected CPU, memory, disk, and security-group rules.
+- SSH is allowed only from the administrator's IP; Kubernetes API and database ports are not public.
+- Ansible completes Docker, Compose, kubectl, Helm, and K3s tasks on localhost.
+- Docker and K3s report active/running status; K3s node reports Ready.
 
 ## CI/CD
 - Pull requests test but do not receive Docker Hub credentials.
@@ -43,7 +44,7 @@
 | Backend unit tests | PASS | 2 tests passed locally |
 | Frontend build | NOT RUN | Node/npm unavailable in the current Windows shell |
 | Docker Compose | NOT RUN | Docker unavailable in the current shell |
-| Terraform/Ansible/K3s | NOT RUN | AWS credentials and SSH access were not available |
+| Manual EC2/Ansible/K3s | NOT RUN | No AWS console or live EC2 access was available |
 | Kubernetes/ArgoCD | NOT RUN | No live cluster was provided |
 | Monitoring | NOT RUN | No live cluster was provided |
 | AI Agent live operations | NOT RUN | No live Kubernetes kubeconfig was provided |

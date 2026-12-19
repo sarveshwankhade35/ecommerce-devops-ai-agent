@@ -17,12 +17,9 @@ rules:
     resources: ["deployments"]
     verbs: ["get","list","watch"]
   - apiGroups: ["apps"]
-    resources: ["deployments"]
+    resources: ["deployments/scale"]
     resourceNames: ["ecommerce-frontend","ecommerce-backend"]
     verbs: ["patch"]
-  - apiGroups: [""]
-    resources: ["nodes"]
-    verbs: ["get","list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -37,3 +34,25 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: ecommerce-ai-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ecommerce-ai-agent-node-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ecommerce-ai-agent-node-reader
+subjects:
+  - kind: ServiceAccount
+    name: ecommerce-ai-agent
+    namespace: ecommerce
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ecommerce-ai-agent-node-reader
