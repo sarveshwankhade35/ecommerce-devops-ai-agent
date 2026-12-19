@@ -13,7 +13,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: DOCKERHUB_USERNAME/ecommerce-frontend:latest
+          image: sarveshwankhade569/ecommerce-frontend:5e0567154e7acf2ddd9f0bc43fede12c98a2c45f
           imagePullPolicy: Always
           ports: [{ containerPort: 80 }]
           resources:
