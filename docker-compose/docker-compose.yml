@@ -1,10 +1,11 @@
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: shop
       POSTGRES_USER: shop
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker-compose/.env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -15,21 +16,28 @@ services:
       retries: 5
   backend:
     build: ../backend
+    restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://shop:${POSTGRES_PASSWORD:-shop_password}@postgres:5432/shop
+      DATABASE_URL: postgresql+psycopg://shop:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in docker-compose/.env}@postgres:5432/shop
     depends_on:
       postgres:
         condition: service_healthy
-    ports:
-      - "8000:8000"
+    expose:
+      - "8000"
+    networks:
+      default:
+        aliases:
+          - ecommerce-backend
   frontend:
     build:
       context: ../frontend
       args:
-        VITE_API_URL: http://localhost:8000
+        VITE_API_URL: /api
+    restart: unless-stopped
     ports:
-      - "3000:80"
+      - "80:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 volumes:
   postgres_data:

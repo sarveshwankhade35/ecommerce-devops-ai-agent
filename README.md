@@ -1,303 +1,183 @@
-# E-Commerce DevOps AI Agent
-
-A complete beginner-friendly portfolio project that combines a React storefront, FastAPI/PostgreSQL application, Docker, AWS EC2, Ansible, K3s, ArgoCD, Prometheus/Grafana, GitHub Actions, and a read-only troubleshooting plus confirmed-scaling Kubernetes AI agent.
-
-## Architecture
-
-```mermaid
-flowchart LR
-  U[Browser] --> F[React Storefront]
-  F --> B[FastAPI Backend]
-  B --> P[(PostgreSQL PVC)]
-  G[GitHub Actions] --> D[Docker Hub]
-  G -->|SHA image commits| R[Git Repository]
-  R --> A[ArgoCD]
-  A --> K[K3s on EC2]
-  K --> F
-  K --> B
-  K --> P
-  UI[React AI UI] --> AB[FastAPI Agent]
-  AB --> KAPI[Kubernetes API]
-  KAPI --> FD[Approved Deployments]
-  PM[Prometheus] --> GF[Grafana]
-  NE[Node Exporter] --> PM
-```
-
-## Stack
-
-React/Vite, FastAPI, SQLAlchemy, PostgreSQL, Docker/Compose, AWS EC2, Terraform, Ansible, K3s, kubectl, Helm, GitHub Actions, ArgoCD, Prometheus, Grafana, Node Exporter, and the Kubernetes Python client.
-
-## Repository map
-
-- `frontend/`: storefront UI and Docker image.
-- `backend/`: FastAPI API and tests.
-- `database/init.sql`: PostgreSQL schema and sample products.
-- `docker-compose/`: local application stack.
-- `terraform/`: EC2, key pair, security group, and output configuration.
-- `ansible/`: Docker, kubectl, K3s, and Helm installation.
-- `kubernetes/`: namespace, application, database, monitoring, and agent resources.
-- `argocd/`: project and Application manifests.
-- `.github/workflows/ci.yaml`: tests, images, and GitOps commits.
-- `monitoring/`: Prometheus values and Grafana dashboard.
-- `ai-agent/`: Kubernetes operations backend and separate UI.
-- `docs/TEST_PLAN.md`: test and report template.
-
-## Prerequisites
-
-Install Git, Docker Desktop, Node 20+, Python 3.13+, Terraform 1.6+, Ansible, kubectl, and an AWS account. Install an SSH client. On Windows, use PowerShell and a directory without spaces for your SSH key if possible.
-
-Create Docker Hub repositories: `ecommerce-frontend`, `ecommerce-backend`, and `ecommerce-ai-agent`. GitHub Actions will push to these names.
-
-## 1. Local application
-
-```powershell
-cd ecommerce-devops-ai-agent
-cd backend
-py -3.13 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-pytest -q
-cd ..\frontend
-npm install
-npm test
-npm run build
-cd ..
-```
-
-Start PostgreSQL and application containers:
-
-```powershell
-cd docker-compose
-docker compose up -d --build
-docker compose ps
-docker compose logs -f
-```
-
-Open `http://localhost:3000`, API docs at `http://localhost:8000/docs`, and health at `http://localhost:8000/health`. Stop with:
-
-```powershell
-docker compose down
-# Remove database volume too:
-docker compose down -v
-```
-
-## 2. Docker Hub
-
-```powershell
-# Never enter a token directly in source or shell history when avoidable.
-docker login -u $env:DOCKERHUB_USERNAME
-$SHA = git rev-parse --short HEAD
-docker build -t $env:DOCKERHUB_USERNAME/ecommerce-backend:$SHA ./backend
-docker build -t $env:DOCKERHUB_USERNAME/ecommerce-frontend:$SHA ./frontend
-docker build -t $env:DOCKERHUB_USERNAME/ecommerce-ai-agent:$SHA ./ai-agent/backend
-docker build -t $env:DOCKERHUB_USERNAME/ecommerce-ai-agent:ui-$SHA ./ai-agent/frontend
 docker push $env:DOCKERHUB_USERNAME/ecommerce-backend:$SHA
 docker push $env:DOCKERHUB_USERNAME/ecommerce-frontend:$SHA
 docker push $env:DOCKERHUB_USERNAME/ecommerce-ai-agent:$SHA
 docker push $env:DOCKERHUB_USERNAME/ecommerce-ai-agent:ui-$SHA
 docker pull $env:DOCKERHUB_USERNAME/ecommerce-backend:$SHA
+# E-Commerce on One Ubuntu EC2 Server
+
+This is the simple deployment path for an existing Ubuntu EC2 instance. It uses Docker Compose to run the React storefront, FastAPI backend, and PostgreSQL on one server. You do not need Terraform, Ansible, Kubernetes, ArgoCD, Helm, Node.js, or Python installed on the EC2 host.
+
+The Kubernetes AI Operations Agent is a separate optional extension. It requires a Kubernetes cluster and is not included in this simple Compose deployment.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser -->|HTTP port 80| Nginx[Frontend and API proxy]
+  Nginx -->|internal network| API[FastAPI backend]
+  API -->|internal network| DB[(PostgreSQL volume)]
 ```
 
-Use Docker Hub PAT or fine-grained token. Store `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` only in GitHub Secrets.
+## Before you begin
 
-## 3. AWS and cost planning
+- An Ubuntu 22.04 or 24.04 EC2 instance with SSH access.
+- At least 2 GiB RAM is recommended for the application stack. More memory is preferable for builds.
+- In the EC2 Security Group, allow SSH TCP 22 only from your IP. Allow HTTP TCP 80 from the audience that should access the site. Do not open TCP 5432 or 8000. This guide serves HTTP only; add a domain and TLS reverse proxy before handling real user data.
+- This project uses a local PostgreSQL container and volume, not Amazon RDS. Back up the database before replacing or deleting the instance.
 
-Before applying, verify current account Free Tier and instance pricing in AWS console, AWS Pricing Calculator, and AWS Cost Explorer. AWS pricing changes by region and account.
+## 1. Connect and install Docker
 
-This project defaults to `t3.micro`, but AWS does not guarantee that an account or region qualifies for a free offer. Its EC2 and public IPv4 charges must be checked. The 30 GiB gp3 root volume, bandwidth, snapshots, public IPv4 address, and any stopped/active resources can generate cost. No NAT gateway, RDS, ALB, or EKS is created.
-
-A common planning estimate for 24/7 `t3.micro` plus 30 GiB gp3 and public IPv4 is roughly $13-$15 USD/month before bandwidth and taxes. A `t3.small` is more stable for all components but is typically more expensive and may not qualify for a free offer. Stop monitoring, ArgoCD, or AI UI when not needed if resources are constrained.
-
-## 4. Terraform
-
-```powershell
-cd terraform
-cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform fmt -check
-terraform validate
-terraform plan
-terraform apply
-terraform output
-```
-
-Get your public IP without exposing it in logs, then set `public_ip_cidr="YOUR_IP/32"`. Generate a key pair outside the repository:
-
-```powershell
-ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\ecommerce-devops
-```
-
-Set `ssh_public_key` to the contents of `.pub`. Never commit `.tfvars` or private keys.
-
-To destroy later:
-
-```powershell
-terraform plan -destroy
-terraform destroy
-```
-
-Terraform never destroys automatically in this project.
-
-## 5. Ansible and K3s
-
-Copy the Terraform public IP into `ansible/inventory/hosts.ini`, then:
-
-```powershell
-ssh-copy-id -i $env:USERPROFILE\.ssh\ecommerce-devops.pub ubuntu@SERVER_IP
-cd ansible
-ansible-playbook -i inventory/hosts.ini playbooks/setup-server.yml
-ssh -i $env:USERPROFILE\.ssh\ecommerce-devops ubuntu@SERVER_IP "sudo k3s kubectl get nodes"
-ssh -i $env:USERPROFILE\.ssh\ecommerce-devops ubuntu@SERVER_IP "sudo systemctl is-active docker"
-```
-
-K3s disables Traefik to keep the footprint small. Troubleshooting: verify Ubuntu 24.04 DNS, port 22, `/usr/bin/python3`, Docker logs with `journalctl -u docker`, K3s logs with `journalctl -u k3s`, and K3s with `sudo k3s kubectl get nodes`.
-
-## 6. Kubernetes secrets and deployment
-
-Before applying, replace `REPLACE_WITH_SECURE_DATABASE_PASSWORD` in the database Secret and its `DATABASE_URL` value. Kubernetes stores a Secret only as base64 by default, not encrypted; production would add external secret management or an encrypted etcd setup.
-
-Replace `DOCKERHUB_USERNAME` in application manifests, or run the GitHub workflow so the commit updates the tags.
+Connect from your computer, replacing the key path and address:
 
 ```bash
-kubectl apply -f kubernetes/namespace.yaml
-kubectl apply -f kubernetes/database/postgresql.yaml
-kubectl apply -f kubernetes/backend/backend.yaml
-kubectl apply -f kubernetes/frontend/frontend.yaml
-kubectl apply -f kubernetes/ai-agent/rbac.yaml
-kubectl apply -f kubernetes/ai-agent/ai-agent.yaml
-kubectl get pods -n ecommerce
-kubectl get svc -n ecommerce
-kubectl get deployments -n ecommerce
-kubectl describe pod <pod-name> -n ecommerce
-kubectl logs <pod-name> -n ecommerce
+ssh -i ~/.ssh/YOUR_EC2_KEY.pem ubuntu@YOUR_EC2_PUBLIC_IP
 ```
 
-The frontend is at `http://SERVER_IP:30080`. The AI UI is at `http://SERVER_IP:30081`. PostgreSQL is headless/ClusterIP-only. Do not expose the backend or database NodePort.
-
-## 7. GitHub Actions
-
-Add repository Secrets:
-
-- `DOCKERHUB_USERNAME`: Docker Hub account.
-- `DOCKERHUB_TOKEN`: Docker Hub PAT/token.
-
-Pull requests run tests and builds but privileged credentials are not available to untrusted PR code. Main pushes build immutable SHA tags, optionally latest tags, and update Kubernetes manifests. The workflow uses the GitHub token to create a bot commit. The repository Settings may require Actions write permission and branch rules.
-
-## 8. ArgoCD
+Run the following commands in the EC2 Ubuntu terminal:
 
 ```bash
-kubectl create namespace argocd
-kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
-kubectl get pods -n argocd
-kubectl apply -f argocd/project.yaml
-kubectl apply -f argocd/application.yaml
-kubectl get application ecommerce -n argocd
-kubectl port-forward svc/argoproj-server 8080:443 -n argocd
+sudo apt update
+sudo apt install -y ca-certificates curl git openssl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+. /etc/os-release
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${UBUNTU_CODENAME:-$VERSION_CODENAME} stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io \
+  docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+sudo docker version
+sudo docker compose version
 ```
 
-The initial ArgoCD port-forward URL is `https://localhost:8080`. Update `argocd/application.yaml` with the real GitHub owner and repository. Automated sync deploys Git changes; `selfHeal` reverses manual drift; `prune` deletes resources removed from Git. Pruning is enabled deliberately, so review every manifest removal before merge.
+Both version commands should print versions without errors.
 
-To retrieve the initial admin password:
+## 2. Get the project on EC2
+
+If the repository is already cloned, update it:
 
 ```bash
-kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+cd ~/ecommerce-devops-ai-agent
+git pull --ff-only
 ```
 
-## 9. Monitoring
+If it is not cloned yet:
 
 ```bash
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-helm upgrade --install prometheus prometheus-community/kube-prometheus-stack -n ecommerce-monitoring --create-namespace -f monitoring/prometheus/values.yaml
-kubectl get pods -n ecommerce-monitoring
-kubectl port-forward -n ecommerce-monitoring svc/prometheus-kube-prometheus-prometheus 9090:9090
-kubectl port-forward -n ecommerce-monitoring svc/prometheus-grafana 3000:80
+cd ~
+git clone https://github.com/sarveshwankhade35/ecommerce-devops-ai-agent.git
+cd ~/ecommerce-devops-ai-agent
 ```
 
-Import `monitoring/grafana/dashboard.json`. Change the Grafana password before deployment. Do not expose Grafana publicly.
+If your GitHub repository is private, authenticate with GitHub using your chosen secure method. Do not put an access token in the clone URL or commit it to the repository.
 
-Example PromQL:
+## 3. Set the database password and start the app
 
-```promql
-sum(kube_pod_status_phase{namespace="ecommerce",phase="Running"})
-100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)
-node_memory_MemAvailable_bytes
-sum by(pod) (kube_pod_container_status_restarts_total{namespace="ecommerce"})
-kube_deployment_status_replicas_available{namespace="ecommerce"}
-```
-
-## 10. AI Operations Agent
-
-The agent has a separate UI and backend. The backend uses Kubernetes in-cluster credentials and the namespace-scoped `ecommerce-ai-agent` ServiceAccount. It is read-only for troubleshooting and can only patch replica counts on `ecommerce-frontend` and `ecommerce-backend` after server-side confirmation.
-
-Supported requests:
-
-- `Increase frontend pods to 3.`
-- `Scale backend deployment to 2 replicas.`
-- `Show frontend replica count.`
-- `Show backend deployment status.`
-- `Show all running pods.`
-- `Show Kubernetes cluster status.`
-- `Troubleshoot frontend pods.`
-- `Why is backend restarting?`
-- `Check why my application is not accessible.`
-- `Show recent Kubernetes errors.`
-
-Example scaling flow:
-
-1. Agent reads the real current replica count.
-2. UI shows current and requested values.
-3. User confirms or cancels.
-4. Backend validates target and replica range.
-5. Backend patches only the approved Deployment.
-6. Agent waits for readiness and returns ready/desired counts.
-
-Troubleshooting gathers pod phase, restarts, waiting/terminated reasons, readiness, events, and sanitized tail logs. It does not delete pods, restart deployments, modify Services, read Secrets, or execute shell/kubectl commands. Kubernetes operations are performed with the Python client. Audit entries keep timestamp, request, target, replica counts, and result in memory; configure persistent log storage before production use.
-
-Optional LLM keys are read from environment variables only. The provided `.env.example` is a configuration interface. The default deterministic parser still works without an LLM key. Never send kubeconfig, tokens, Secrets, or raw sensitive logs to an LLM.
-
-## 11. Security and credential rotation
-
-- Terraform SSH ingress is restricted to `public_ip_cidr`.
-- No K3s API port or PostgreSQL port is public.
-- Database credentials use a Kubernetes Secret placeholder.
-- Docker tokens use GitHub Secrets.
-- AWS credentials stay in local credentials providers or CI OIDC; never commit them.
-- Containers run as non-root where applicable.
-- Rotate database passwords, Grafana passwords, Docker Hub PATs, AWS access, and SSH keys periodically.
-- Use Trivy locally or in CI optionally:
+Create a private environment file containing a generated password. Keep this file on EC2; it is ignored by Git:
 
 ```bash
-trivy image --severity HIGH,CRITICAL ecommerce-backend:latest
+cd ~/ecommerce-devops-ai-agent/docker-compose
+umask 077
+printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+chmod 600 .env
 ```
 
-## 12. Testing and cleanup
-
-Run the application and infrastructure test plan in `docs/TEST_PLAN.md`. Verification commands:
+Build and start all three services:
 
 ```bash
-kubectl get nodes
-kubectl get pods -n ecommerce
-kubectl get svc -n ecommerce
-kubectl get deployments -n ecommerce
-kubectl top nodes
-kubectl top pods -n ecommerce
-curl http://SERVER_IP:30080/
-curl http://SERVER_IP:30081/api/overview
+sudo docker compose up -d --build
+sudo docker compose ps
 ```
 
-Stop EC2 to stop compute usage, understanding that EBS and public IPv4 may still incur charges and bandwidth/snapshot charges may continue. Delete snapshots and Elastic IP resources separately. EBS root storage and public IPv4 remain relevant depending on AWS state and age of resources.
-
-Full teardown:
+The first build may take several minutes. All services should show as running/healthy. Test the website and API from EC2:
 
 ```bash
-kubectl delete namespace ecommerce
-helm uninstall prometheus -n ecommerce-monitoring
-kubectl delete namespace ecommerce-monitoring
-kubectl delete -n argocd -f argocd/application.yaml
-kubectl delete namespace argocd
-cd terraform
-terraform destroy
+curl -I http://localhost/
+curl -fsS http://localhost/api/products
+sudo docker compose exec backend python -c \
+  "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health').read().decode())"
 ```
 
-Never run `terraform destroy` until you have backed up required data and reviewed `terraform plan -destroy`. PostgreSQL persistence is local to the EC2 PVC/EBS-backed root or attached storage; snapshot it before destruction if data is needed.
+Open `http://YOUR_EC2_PUBLIC_IP/` in your browser. The frontend proxies API requests internally, so the backend port does not need to be internet-accessible.
+
+## 4. Common operations
+
+Run these from the Compose directory:
+
+```bash
+cd ~/ecommerce-devops-ai-agent/docker-compose
+sudo docker compose ps
+sudo docker compose logs -f
+sudo docker compose logs -f backend
+sudo docker compose restart
+sudo docker compose down
+```
+
+`docker compose down` stops and removes the containers but preserves the PostgreSQL data volume. To update after pushing changes to the Git branch:
+
+```bash
+cd ~/ecommerce-devops-ai-agent
+git pull --ff-only
+cd docker-compose
+sudo docker compose up -d --build
+sudo docker compose ps
+```
+
+To back up the database to the ubuntu user's home directory:
+
+```bash
+cd ~/ecommerce-devops-ai-agent/docker-compose
+sudo docker compose exec -T postgres pg_dump -U shop shop \
+  | gzip > "$HOME/shop-$(date +%Y%m%d-%H%M%S).sql.gz"
+```
+
+**Data loss warning:** `sudo docker compose down -v` deletes the database volume and all stored orders. Only run it when you intentionally want to erase the database.
+
+## 5. Troubleshooting
+
+Check container state and recent logs:
+
+```bash
+cd ~/ecommerce-devops-ai-agent/docker-compose
+sudo docker compose ps
+sudo docker compose logs --tail=100
+sudo systemctl status docker --no-pager
+df -h /
+free -h
+```
+
+If port 80 is already in use, identify the process with `sudo ss -ltnp | grep ':80'`. Stop or reconfigure the conflicting service before starting this stack. If the site loads but products do not, check `sudo docker compose logs backend postgres` and confirm the `ecommerce-db` data volume was initialized successfully.
+
+If you change `POSTGRES_PASSWORD` after the database volume has already been initialized, changing `.env` alone does not change the password inside PostgreSQL. Keep the original `.env` safe, or plan a database password rotation and update the database itself.
+
+## Optional project components
+
+The repository also contains Terraform, Ansible, Kubernetes/K3s, ArgoCD, monitoring, GitHub Actions, and the Kubernetes AI Agent. They are optional learning/deployment extensions and are not needed to run the one-server Compose deployment. The AI Agent specifically needs Kubernetes; it cannot report or scale Kubernetes workloads when only Docker Compose is running.
+
+GitHub Actions can test the source and publish images to Docker Hub, but the simple EC2 deployment builds images directly on the instance and does not require Docker Hub credentials. For CI publishing, configure `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` as GitHub Actions repository secrets.
+
+## Security and cost notes
+
+- Restrict SSH TCP 22 to your IP. Expose only TCP 80 for this HTTP-only setup; do not expose PostgreSQL TCP 5432 or backend TCP 8000.
+- Use HTTPS and a domain before collecting real customer information. This demo has no authentication or payment processing.
+- Do not commit `docker-compose/.env`, private keys, AWS credentials, or Docker Hub tokens.
+- EC2 compute, EBS storage, public IPv4, bandwidth, and snapshots may all incur charges. Stopping EC2 can leave storage and address charges. Check your AWS account's current offer and regional prices; this is not guaranteed to be free.
+
+## Local development
+
+The same Compose stack can run on a Linux development machine with Docker Engine and the Compose plugin. From the repository:
+
+```bash
+cd docker-compose
+umask 077
+printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+docker compose up -d --build
+docker compose ps
+curl -fsS http://localhost/api/products
+docker compose down
+```
+
+The named database volume is retained by `docker compose down`. Use `docker compose down -v` only when you intend to delete local database data.
