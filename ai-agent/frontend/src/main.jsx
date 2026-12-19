@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import './styles.css';
+import './ops.css';
 const API=import.meta.env.VITE_API_URL||'/api';
 async function requestJson(path,options){
  const response=await fetch(path,options);
@@ -11,10 +11,11 @@ async function requestJson(path,options){
 function formatAgentResponse(data){
  if(data.intent==='troubleshoot'){
   const lines=[`Troubleshooting target: ${data.target||'all application pods'}`];
+    if(data.summary)lines.push(data.summary);
   if(data.findings?.length){
    lines.push('Findings:');
    data.findings.forEach(item=>lines.push(`- ${item.pod}: ${item.issues.join(', ')}`));
-  }else lines.push('No pod issues were reported by the Kubernetes API.');
+    }
   if(data.evidence?.length){
    lines.push('Log evidence:');
    data.evidence.forEach(item=>lines.push(`- ${item.pod}: ${item.logs}`));
@@ -25,6 +26,14 @@ function formatAgentResponse(data){
   }
   if(data.recommendation)lines.push(`Recommendation: ${data.recommendation}`);
   return lines.join('\n');
+ }
+ if(data.intent==='pods'){
+  const items=Array.isArray(data.message)?data.message:[];
+  return items.length?`Pods (${items.length}):\n${items.map(item=>`- ${item.name}: ${item.phase}, ${item.restarts} restarts`).join('\n')}`:'No pods matched that request.';
+ }
+ if(data.intent==='events'){
+  const items=Array.isArray(data.message)?data.message:[];
+  return items.length?`Recent events:\n${items.map(item=>`- ${item.type||'Event'} ${item.reason||''} (${item.object}): ${item.message}`).join('\n')}`:'No recent events were returned.';
  }
  if(data.detail)return `Request failed: ${data.detail}`;
  if(typeof data.message==='string')return data.message;

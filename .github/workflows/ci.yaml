@@ -1,4 +1,4 @@
-name: Test, build, publish, and update GitOps
+name: Test, publish, and deploy to one EC2 K3s node
 
 on:
   push:
@@ -7,7 +7,11 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ecommerce-main-deploy
+  cancel-in-progress: false
 
 jobs:
   test-frontend:
@@ -51,9 +55,21 @@ jobs:
       - run: python -m pytest -q
         working-directory: backend
 
-  publish:
+  test-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt pytest
+        working-directory: ai-agent/backend
+      - run: python -m pytest -q
+        working-directory: ai-agent/backend
+
+  publish-images:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test-frontend, test-backend]
+    needs: [test-frontend, test-backend, test-agent]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,47 +78,84 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Build and push immutable frontend image
+      - name: Build and push storefront
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-frontend:${{ github.sha }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-frontend:latest
-      - name: Build and push immutable backend image
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-frontend:${{ github.sha }}
+      - name: Build and push ecommerce API
         uses: docker/build-push-action@v6
         with:
           context: ./backend
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-backend:${{ github.sha }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-backend:latest
-      - name: Build and push AI agent image
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-backend:${{ github.sha }}
+      - name: Build and push AI Agent API
         uses: docker/build-push-action@v6
         with:
           context: ./ai-agent/backend
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:${{ github.sha }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:latest
-      - name: Build and push AI agent UI image
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:${{ github.sha }}
+      - name: Build and push AI Agent UI
         uses: docker/build-push-action@v6
         with:
           context: ./ai-agent/frontend
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:ui-${{ github.sha }}
-      - name: Update GitOps image tags
+          tags: ${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:ui-${{ github.sha }}
+
+  deploy-to-ec2:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: publish-images
+    runs-on: [self-hosted, linux, x64, ecommerce]
+    environment: production
+    env:
+      KUBECONFIG: /home/ghrunner/.kube/config
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply resources and roll out this commit to local K3s
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DATABASE_PASSWORD: ${{ secrets.DATABASE_PASSWORD }}
+          GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
         run: |
-          sed -i -E "s#^([[:space:]]*image: ).*/ecommerce-frontend:[^[:space:]]+#\1${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-frontend:${{ github.sha }}#" kubernetes/frontend/frontend.yaml
-          sed -i -E "s#^([[:space:]]*image: ).*/ecommerce-backend:[^[:space:]]+#\1${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-backend:${{ github.sha }}#" kubernetes/backend/backend.yaml
-          sed -i -E "/- name: backend/,/- name: frontend/ s#(image: ).*/ecommerce-ai-agent:[^[:space:]]+#\1${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:${{ github.sha }}#" kubernetes/ai-agent/ai-agent.yaml
-          sed -i -E "/- name: frontend/,$ s#(image: ).*/ecommerce-ai-agent:[^[:space:]]+#\1${{ secrets.DOCKERHUB_USERNAME }}/ecommerce-ai-agent:ui-${{ github.sha }}#" kubernetes/ai-agent/ai-agent.yaml
-      - name: Commit GitOps update
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add kubernetes
-          git diff --cached --quiet || git commit -m "chore: deploy ${GITHUB_SHA}"
-          git push
+          set -Eeuo pipefail
+          : "${DOCKERHUB_USERNAME:?Add the DOCKERHUB_USERNAME Actions secret}"
+          : "${DATABASE_PASSWORD:?Add the DATABASE_PASSWORD Actions secret}"
+          : "${GRAFANA_ADMIN_PASSWORD:?Add the GRAFANA_ADMIN_PASSWORD Actions secret}"
+
+          kubectl get nodes
+          kubectl create namespace ecommerce --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl -n ecommerce create secret generic ecommerce-db-secret \
+            --from-literal=POSTGRES_DB=shop \
+            --from-literal=POSTGRES_USER=shop \
+            --from-literal=POSTGRES_PASSWORD="$DATABASE_PASSWORD" \
+            --from-literal=DATABASE_URL="postgresql+psycopg://shop:${DATABASE_PASSWORD}@postgres:5432/shop" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n monitoring create secret generic grafana-admin \
+            --from-literal=password="$GRAFANA_ADMIN_PASSWORD" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n ecommerce create configmap postgres-init \
+            --from-file=init.sql=database/init.sql \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n monitoring create configmap grafana-dashboards \
+            --from-file=ecommerce-overview.json=monitoring/grafana/dashboard.json \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          sed -E -i "s#image: .*/ecommerce-frontend:[^[:space:]]+#image: ${DOCKERHUB_USERNAME}/ecommerce-frontend:${GITHUB_SHA}#" kubernetes/frontend/frontend.yaml
+          sed -E -i "s#image: .*/ecommerce-backend:[^[:space:]]+#image: ${DOCKERHUB_USERNAME}/ecommerce-backend:${GITHUB_SHA}#" kubernetes/backend/backend.yaml
+          sed -E -i "/name: backend/,/name: frontend/ s#image: .*/ecommerce-ai-agent:[^[:space:]]+#image: ${DOCKERHUB_USERNAME}/ecommerce-ai-agent:${GITHUB_SHA}#" kubernetes/ai-agent/ai-agent.yaml
+          sed -E -i "/name: frontend/,\$ s#image: .*/ecommerce-ai-agent:[^[:space:]]+#image: ${DOCKERHUB_USERNAME}/ecommerce-ai-agent:ui-${GITHUB_SHA}#" kubernetes/ai-agent/ai-agent.yaml
+
+          kubectl apply -R -f kubernetes/
+          kubectl -n ecommerce rollout status statefulset/postgres --timeout=300s
+          kubectl -n ecommerce exec statefulset/postgres -- psql -v ON_ERROR_STOP=1 -U shop -d shop -f /docker-entrypoint-initdb.d/init.sql
+          kubectl -n ecommerce rollout status deployment/ecommerce-backend --timeout=300s
+          kubectl -n ecommerce rollout status deployment/ecommerce-frontend --timeout=300s
+          kubectl -n ecommerce rollout status deployment/ecommerce-ai-agent --timeout=300s
+          kubectl -n monitoring rollout status deployment/kube-state-metrics --timeout=300s
+          kubectl -n monitoring rollout status deployment/prometheus --timeout=300s
+          kubectl -n monitoring rollout status deployment/grafana --timeout=300s
+          kubectl -n monitoring rollout status daemonset/node-exporter --timeout=300s
+          kubectl get pods -A

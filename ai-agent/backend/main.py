@@ -111,7 +111,10 @@ def chat(req: ChatRequest):
                 "current_replicas": current["desired"], "requested_replicas": replicas,
                 "message": f"Current {target} replicas: {current['desired']}. Requested replicas: {replicas}. Do you want to continue?"}
 
-    if "replica count" in low or "deployment status" in low:
+    if "cluster status" in low or "cluster health" in low:
+        return {"intent": "status", "message": overview()}
+
+    if "replica count" in low or "deployment status" in low or ("status" in low and ("frontend" in low or "backend" in low)):
         target = "ecommerce-frontend" if "frontend" in low else "ecommerce-backend" if "backend" in low else None
         if target:
             try:
@@ -120,15 +123,20 @@ def chat(req: ChatRequest):
             except Exception as exc:
                 raise HTTPException(503, k8s_error(exc))
 
-    if "pod" in low or "troubleshoot" in low or "not accessible" in low or "not working" in low or "restart" in low or "recent event" in low or "error" in low:
+    if "running pod" in low or "show pods" in low or "list pods" in low:
+        items = pods()
+        if "running" in low:
+            items = [item for item in items if item["phase"] == "Running"]
+        return {"intent": "pods", "message": items}
+
+    if "event" in low and ("recent" in low or "show" in low or "list" in low):
+        return {"intent": "events", "message": events()}
+
+    if "troubleshoot" in low or "not accessible" in low or "not working" in low or "restart" in low or "error" in low or "failing" in low or "unhealthy" in low:
         target = "ecommerce-backend" if "backend" in low else "ecommerce-frontend" if "frontend" in low else None
         return troubleshoot(target)
 
-    if "cluster status" in low:
-        return {"intent": "status", "message": overview()}
-    if "running pod" in low or low.strip() in ("show pods", "show all pods", "show all running pods"):
-        return {"intent": "pods", "message": pods()}
-    raise HTTPException(400, "I can scale approved deployments, show pods/status/events, or troubleshoot frontend/backend pods.")
+    raise HTTPException(400, "Try: show cluster status, show running pods, show recent events, show frontend deployment status, or troubleshoot backend pods.")
 
 @app.post("/api/confirm")
 def confirm(req: Confirmation):
@@ -165,7 +173,8 @@ def audit_log():
 def events():
     try:
         result = core.list_namespaced_event(NAMESPACE)
-        return [{"reason": e.reason, "message": e.message, "object": e.involved_object.name if e.involved_object else "", "count": e.count} for e in result.items[-20:]]
+        items = sorted(result.items, key=lambda event: str(event.last_timestamp or event.event_time or event.metadata.creation_timestamp or ""))
+        return [{"type": e.type, "reason": e.reason, "message": e.message, "object": e.involved_object.name if e.involved_object else "", "count": e.count} for e in items[-20:]]
     except Exception as exc:
         raise HTTPException(503, k8s_error(exc))
 
@@ -197,11 +206,21 @@ def troubleshoot(target: Optional[str]):
                     evidence.append({"pod": pod.metadata.name, "logs": logs[-2000:]})
                 except Exception:
                     evidence.append({"pod": pod.metadata.name, "logs": "Logs unavailable; container may not have started."})
-        events = [{"reason": e.reason, "message": e.message, "object": e.involved_object.name if e.involved_object else ""}
-                  for e in core.list_namespaced_event(NAMESPACE).items[-30:]
-                  if not target or target in str(e.involved_object.name if e.involved_object else "")]
+        event_items = core.list_namespaced_event(NAMESPACE).items
+        warning_events = sorted(
+            [e for e in event_items if e.type == "Warning" and (not target or target in str(e.involved_object.name if e.involved_object else ""))],
+            key=lambda event: str(event.last_timestamp or event.event_time or event.metadata.creation_timestamp or ""),
+        )[-20:]
+        events = [{"type": e.type, "reason": e.reason, "message": e.message, "object": e.involved_object.name if e.involved_object else "", "count": e.count}
+                  for e in warning_events]
+        if findings or events:
+            summary = f"Found {len(findings)} pod(s) with unhealthy status and {len(events)} recent warning event(s)."
+            recommendation = "Review the pod reasons, warning events, and available logs below. Check image availability, database connectivity, scheduling, probes, and resource limits as indicated by that evidence. No resources were changed."
+        else:
+            summary = "No unhealthy pods or Kubernetes warning events were found in this check."
+            recommendation = "If the site is still unreachable, check the frontend Service and NodePort, the EC2 security-group rule, and the browser URL. Normal scheduling and image-pull events are informational, not failures."
         return {"intent": "troubleshoot", "target": target or "all application pods", "findings": findings,
-                "evidence": evidence, "events": events,
-                "recommendation": "Check database connectivity, image pull, scheduling, readiness/liveness probes, resource limits, and recent events. This agent only inspects resources and does not restart or delete pods."}
+                "evidence": evidence, "events": events, "summary": summary,
+                "recommendation": recommendation}
     except Exception as exc:
         raise HTTPException(503, k8s_error(exc))

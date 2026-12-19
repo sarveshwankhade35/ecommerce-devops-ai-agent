@@ -1,10 +1,13 @@
 import os
+import time
 from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.responses import Response
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://shop:shop_password@postgres:5432/shop")
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
@@ -12,6 +15,19 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 app = FastAPI(title="E-Commerce API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "*").split(","), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+HTTP_REQUESTS = Counter("ecommerce_http_requests_total", "HTTP requests served by the ecommerce API", ["method", "path", "status"])
+HTTP_REQUEST_DURATION = Histogram("ecommerce_http_request_duration_seconds", "HTTP request duration in seconds", ["method", "path"])
+
+@app.middleware("http")
+async def collect_http_metrics(request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    if request.url.path != "/metrics":
+        route = request.scope.get("route")
+        path = route.path if route else "unmatched"
+        HTTP_REQUESTS.labels(request.method, path, str(response.status_code)).inc()
+        HTTP_REQUEST_DURATION.labels(request.method, path).observe(time.perf_counter() - started)
+    return response
 
 cart: dict[str, dict[int, int]] = {}
 
@@ -35,6 +51,10 @@ class OrderCreate(BaseModel):
 def health(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
     return {"status": "ok", "database": "connected"}
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 @app.get("/api/products")
 def products(db: Session = Depends(get_db)):

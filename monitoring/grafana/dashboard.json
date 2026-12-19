@@ -1,11 +1,17 @@
 {
   "title": "E-Commerce K3s Overview",
   "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-1h", "to": "now"},
   "panels": [
-    {"type":"stat","title":"Running pods","gridPos":{"h":6,"w":6,"x":0,"y":0},"targets":[{"expr":"sum(kube_pod_status_phase{namespace=\"ecommerce\",phase=\"Running\"})"}]},
-    {"type":"timeseries","title":"Node CPU","gridPos":{"h":8,"w":12,"x":0,"y":6},"targets":[{"expr":"100 - (avg by(instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)"}]},
-    {"type":"timeseries","title":"Node memory used","gridPos":{"h":8,"w":12,"x":12,"y":6},"targets":[{"expr":"node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes"}]},
-    {"type":"timeseries","title":"Container restarts","gridPos":{"h":8,"w":12,"x":0,"y":14},"targets":[{"expr":"sum by(pod)(kube_pod_container_status_restarts_total{namespace=\"ecommerce\"})"}]},
-    {"type":"timeseries","title":"Deployment available replicas","gridPos":{"h":8,"w":12,"x":12,"y":14},"targets":[{"expr":"kube_deployment_status_replicas_available{namespace=\"ecommerce\"}"}]}
+    {"id":1,"type":"stat","title":"Running pods","gridPos":{"h":5,"w":6,"x":0,"y":0},"targets":[{"expr":"sum(kube_pod_status_phase{namespace=\"ecommerce\",phase=\"Running\"})"}]},
+    {"id":2,"type":"stat","title":"API requests / sec","gridPos":{"h":5,"w":6,"x":6,"y":0},"targets":[{"expr":"sum(rate(ecommerce_http_requests_total[5m]))"}]},
+    {"id":3,"type":"timeseries","title":"Node CPU usage (%)","gridPos":{"h":8,"w":12,"x":0,"y":5},"targets":[{"expr":"100 - (avg by(instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)"}]},
+    {"id":4,"type":"timeseries","title":"Node memory used (bytes)","gridPos":{"h":8,"w":12,"x":12,"y":5},"targets":[{"expr":"node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes"}]},
+    {"id":5,"type":"timeseries","title":"Container restarts","gridPos":{"h":8,"w":12,"x":0,"y":13},"targets":[{"expr":"sum by(pod)(kube_pod_container_status_restarts_total{namespace=\"ecommerce\"})"}]},
+    {"id":6,"type":"timeseries","title":"Deployment ready replicas","gridPos":{"h":8,"w":12,"x":12,"y":13},"targets":[{"expr":"kube_deployment_status_replicas_available{namespace=\"ecommerce\"}"}]},
+    {"id":7,"type":"timeseries","title":"API latency (seconds)","gridPos":{"h":8,"w":12,"x":0,"y":21},"targets":[{"expr":"rate(ecommerce_http_request_duration_seconds_sum[5m]) / rate(ecommerce_http_request_duration_seconds_count[5m])"}]},
+    {"id":8,"type":"timeseries","title":"API requests by status","gridPos":{"h":8,"w":12,"x":12,"y":21},"targets":[{"expr":"sum by(status) (rate(ecommerce_http_requests_total[5m]))"}]}
   ]
 }
