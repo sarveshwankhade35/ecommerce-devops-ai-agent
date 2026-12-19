@@ -13,7 +13,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: sarveshwankhade569/ecommerce-backend:5e0567154e7acf2ddd9f0bc43fede12c98a2c45f
+          image: sarveshwankhade569/ecommerce-backend:950e1575e9b1ba7aac698b2c950499502dbb7f77
           imagePullPolicy: Always
           ports: [{ containerPort: 8000 }]
           envFrom:
