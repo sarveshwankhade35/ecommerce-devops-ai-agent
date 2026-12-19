@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ecommerce-ai-agent
+  namespace: ecommerce
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: ecommerce-ai-agent }
+  template:
+    metadata:
+      labels: { app: ecommerce-ai-agent }
+    spec:
+      serviceAccountName: ecommerce-ai-agent
+      containers:
+        - name: backend
+          image: DOCKERHUB_USERNAME/ecommerce-ai-agent:latest
+          imagePullPolicy: Always
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: KUBERNETES_NAMESPACE, value: ecommerce }
+            - { name: MIN_REPLICAS, value: "1" }
+            - { name: MAX_REPLICAS, value: "3" }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+          readinessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 5, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 15, periodSeconds: 20 }
+        - name: frontend
+          image: DOCKERHUB_USERNAME/ecommerce-ai-agent:ui-latest
+          ports: [{ containerPort: 80 }]
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { cpu: 150m, memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ecommerce-ai-agent
+  namespace: ecommerce
+spec:
+  type: NodePort
+  selector: { app: ecommerce-ai-agent }
+  ports: [{ name: http, port: 80, targetPort: 80, nodePort: 30081 }]

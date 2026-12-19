@@ -1,0 +1,6 @@
+- name: Configure K3s server
+  hosts: k3s
+  become: true
+  gather_facts: true
+  roles:
+    - role: server

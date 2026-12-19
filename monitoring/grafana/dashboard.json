@@ -1,0 +1,11 @@
+{
+  "title": "E-Commerce K3s Overview",
+  "schemaVersion": 39,
+  "panels": [
+    {"type":"stat","title":"Running pods","gridPos":{"h":6,"w":6,"x":0,"y":0},"targets":[{"expr":"sum(kube_pod_status_phase{namespace=\"ecommerce\",phase=\"Running\"})"}]},
+    {"type":"timeseries","title":"Node CPU","gridPos":{"h":8,"w":12,"x":0,"y":6},"targets":[{"expr":"100 - (avg by(instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)"}]},
+    {"type":"timeseries","title":"Node memory used","gridPos":{"h":8,"w":12,"x":12,"y":6},"targets":[{"expr":"node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes"}]},
+    {"type":"timeseries","title":"Container restarts","gridPos":{"h":8,"w":12,"x":0,"y":14},"targets":[{"expr":"sum by(pod)(kube_pod_container_status_restarts_total{namespace=\"ecommerce\"})"}]},
+    {"type":"timeseries","title":"Deployment available replicas","gridPos":{"h":8,"w":12,"x":12,"y":14},"targets":[{"expr":"kube_deployment_status_replicas_available{namespace=\"ecommerce\"}"}]}
+  ]
+}
