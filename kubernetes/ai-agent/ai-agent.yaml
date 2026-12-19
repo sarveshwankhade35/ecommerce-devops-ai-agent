@@ -14,7 +14,7 @@ spec:
       serviceAccountName: ecommerce-ai-agent
       containers:
         - name: backend
-          image: sarveshwankhade569/ecommerce-ai-agent:950e1575e9b1ba7aac698b2c950499502dbb7f77
+          image: sarveshwankhade569/ecommerce-ai-agent:98af157a525b5adf89eb878c3b4162832cfe03df
           imagePullPolicy: Always
           ports: [{ containerPort: 8080 }]
           env:
@@ -27,7 +27,7 @@ spec:
           readinessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 5, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /health, port: 8080 }, initialDelaySeconds: 15, periodSeconds: 20 }
         - name: frontend
-          image: sarveshwankhade569/ecommerce-ai-agent:ui-950e1575e9b1ba7aac698b2c950499502dbb7f77
+          image: sarveshwankhade569/ecommerce-ai-agent:ui-98af157a525b5adf89eb878c3b4162832cfe03df
           ports: [{ containerPort: 80 }]
           resources:
             requests: { cpu: 25m, memory: 32Mi }

@@ -13,7 +13,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: sarveshwankhade569/ecommerce-frontend:950e1575e9b1ba7aac698b2c950499502dbb7f77
+          image: sarveshwankhade569/ecommerce-frontend:98af157a525b5adf89eb878c3b4162832cfe03df
           imagePullPolicy: Always
           ports: [{ containerPort: 80 }]
           resources:
