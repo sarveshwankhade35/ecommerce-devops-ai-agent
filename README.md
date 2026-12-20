@@ -244,27 +244,32 @@ Test the Agent with `Show Kubernetes cluster status`, `Show all running pods`, `
 
 Monitoring is deployed automatically from `kubernetes/monitoring/` as plain manifests. Node Exporter reports EC2 host metrics, kube-state-metrics reports Kubernetes object status, and the backend exposes `/metrics` for HTTP request counts and latency. These services are ClusterIP-only; do not open their ports in the Security Group.
 
-Check targets from EC2 using a local port-forward:
+The dashboard Services are `ClusterIP`, so opening `http://EC2_PUBLIC_IP:9090` or `:3000` will not work. This is intentional: keep those ports closed in the EC2 Security Group. Use two EC2 SSH sessions and a tunnel from your Windows computer.
+
+In the first SSH session on EC2, start the Prometheus forward and leave it running:
 
 ```bash
 sudo k3s kubectl -n monitoring port-forward svc/prometheus 9090:9090 --address 127.0.0.1
 ```
 
-In a second terminal on your computer, tunnel the port:
-
-```bash
-ssh -i ~/.ssh/YOUR_EC2_KEY.pem -L 9090:127.0.0.1:9090 ubuntu@YOUR_EC2_PUBLIC_IP
-```
-
-Open `http://localhost:9090/targets`; the Prometheus, Node Exporter, kube-state-metrics, and ecommerce API targets should be `UP`.
-
-For Grafana, stop that port-forward and on EC2 run:
+In a second SSH session on EC2, start the Grafana forward and leave it running:
 
 ```bash
 sudo k3s kubectl -n monitoring port-forward svc/grafana 3000:3000 --address 127.0.0.1
 ```
 
-Create an SSH tunnel with `-L 3000:127.0.0.1:3000`, then open `http://localhost:3000`. Sign in as `admin` using `GRAFANA_ADMIN_PASSWORD`. The dashboard is provisioned from `monitoring/grafana/dashboard.json`.
+From Windows PowerShell, create one SSH tunnel for both ports. Replace the key path and address:
+
+```powershell
+ssh -i "$HOME\.ssh\YOUR_EC2_KEY.pem" -N `
+  -L 9090:127.0.0.1:9090 `
+  -L 3000:127.0.0.1:3000 `
+  ubuntu@YOUR_EC2_PUBLIC_IP
+```
+
+Keep the two EC2 port-forward commands and the PowerShell tunnel running. Then open `http://localhost:9090/targets`; Prometheus, Node Exporter, kube-state-metrics, and the ecommerce API should be `UP`. Open Grafana at `http://localhost:3000`, sign in as `admin` with `GRAFANA_ADMIN_PASSWORD`, and use the provisioned dashboard.
+
+If local ports 3000 or 9090 are already in use, use alternate local ports, for example `-L 13000:127.0.0.1:3000` and `-L 19090:127.0.0.1:9090`, then browse to those localhost ports. The dashboard JSON is provisioned from `monitoring/grafana/dashboard.json`.
 
 Useful PromQL:
 
