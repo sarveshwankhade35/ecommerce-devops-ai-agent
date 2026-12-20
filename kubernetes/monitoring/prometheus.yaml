@@ -84,3 +84,4 @@ spec:
   type: ClusterIP
   selector: { app: prometheus }
   ports: [{ name: web, port: 9090, targetPort: 9090 }]
+  
